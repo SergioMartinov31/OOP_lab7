@@ -69,15 +69,6 @@ int NPC::get_kill_distance() const {
     }
 }
 
-std::string NPC::get_color() const {
-    switch (type) {
-        case DragonType: return "\033[31m"; // красный
-        case FrogType:   return "\033[32m"; // зелёный
-        case KnightType: return "\033[34m"; // синий
-        default:         return "\033[0m";
-    }
-}
-
 std::ostream& operator<<(std::ostream& os, NPC& npc) {
     os << "{ x:" << npc.x << ", y:" << npc.y << "} ";
     return os;

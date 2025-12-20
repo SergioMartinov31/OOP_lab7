@@ -64,7 +64,7 @@ struct NPC : public std::enable_shared_from_this<NPC> {
 
     int get_move_distance() const;
     int get_kill_distance() const;
-    std::string get_color() const;
+   
 
     virtual ~NPC() = default;
 

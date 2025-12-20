@@ -17,6 +17,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <array>
+#include <fstream>
+#include <optional>
 
 #include "objects/npc/npc.h"
 #include "objects/dragon/dragon.h"
@@ -31,9 +33,14 @@ constexpr int MAP_X = 100;
 constexpr int MAP_Y = 100;
 constexpr int GRID  = 25;
 
+/* ================== OBSERVER FLAGS ================== */
+
+const bool USE_TEXT_OBSERVER = true;
+const bool USE_FILE_OBSERVER = true;
+
 /* ================== MUTEX ================== */
 
-std::mutex cout_mutex;
+std::mutex print_mutex;
 
 /* ================== OBSERVERS ================== */
 
@@ -53,10 +60,42 @@ public:
         bool win
     ) override {
         if (!win) return;
-        std::lock_guard<std::mutex> lock(cout_mutex);
-        std::cout << "\nKILL ----------\n";
+
+        std::lock_guard<std::mutex> lock(print_mutex);
+        std::cout << "\nАтакер; Жертва ----------\n";
         attacker->print(std::cout);
         defender->print(std::cout);
+    }
+};
+
+class FileObserver : public IFightObserver {
+private:
+    std::ofstream fs;
+
+    FileObserver() {
+        fs.open("log.txt");
+    }
+
+public:
+    ~FileObserver() {
+        fs.close();
+    }
+
+    static std::shared_ptr<IFightObserver> get() {
+        static FileObserver instance;
+        return std::shared_ptr<IFightObserver>(&instance, [](IFightObserver*) {});
+    }
+
+    void on_fight(
+        const std::shared_ptr<NPC> attacker,
+        const std::shared_ptr<NPC> defender,
+        bool win
+    ) override {
+        if (!win) return;
+
+        fs << "\nАтакер; Жертва ----------\n";
+        attacker->print(fs);
+        defender->print(fs);
     }
 };
 
@@ -79,7 +118,12 @@ std::shared_ptr<NPC> factory(NpcType type, const std::string& name, int x, int y
             return nullptr;
     }
 
-    npc->subscribe(TextObserver::get());
+    if constexpr (USE_TEXT_OBSERVER)
+        npc->subscribe(TextObserver::get());
+
+    if constexpr (USE_FILE_OBSERVER)
+        npc->subscribe(FileObserver::get());
+
     return npc;
 }
 
@@ -94,7 +138,7 @@ struct FightEvent {
 
 class FightManager {
 private:
-    std::queue<FightEvent> queue;
+    std::queue<FightEvent> events;
     std::mutex mtx;
 
     FightManager() {}
@@ -105,34 +149,32 @@ public:
         return instance;
     }
 
-    void push(FightEvent&& ev) {
+    void add_event(FightEvent&& event) {
         std::lock_guard<std::mutex> lock(mtx);
-        queue.push(ev);
+        events.push(event);
     }
 
     void operator()() {
         while (true) {
-            FightEvent ev;
-            bool has_event = false;
+            std::optional<FightEvent> event;
 
             {
                 std::lock_guard<std::mutex> lock(mtx);
-                if (!queue.empty()) {
-                    ev = queue.front();
-                    queue.pop();
-                    has_event = true;
+                if (!events.empty()) {
+                    event = events.front();
+                    events.pop();
                 }
             }
 
-            if (has_event) {
-                if (ev.attacker->is_alive() && ev.defender->is_alive()) {
-                    if (ev.defender->accept(ev.attacker)) {
-                        ev.defender->must_die();
+            if (event) {
+                if (event->attacker->is_alive() && event->defender->is_alive()) {
+                    if (event->defender->accept(event->attacker)) {
+                        event->defender->must_die();
                     }
                 }
             }
 
-            std::this_thread::sleep_for(50ms);
+            std::this_thread::sleep_for(100ms);
         }
     }
 };
@@ -144,7 +186,8 @@ void draw_map(const std::vector<std::shared_ptr<NPC>>& npcs) {
     field.fill(' ');
 
     for (const auto& npc : npcs) {
-        if (!npc->is_alive()) continue;
+        if (!npc->is_alive())
+            continue;
 
         auto [x, y] = npc->position();
         int gx = std::min(x * GRID / MAP_X, GRID - 1);
@@ -161,9 +204,9 @@ void draw_map(const std::vector<std::shared_ptr<NPC>>& npcs) {
         field[gx + gy * GRID] = c;
     }
 
-    std::lock_guard<std::mutex> lock(cout_mutex);
-
+    std::lock_guard<std::mutex> lock(print_mutex);
     std::cout << "\n";
+
     for (int y = 0; y < GRID; ++y) {
         for (int x = 0; x < GRID; ++x) {
             std::cout << "|" << field[x + y * GRID];
@@ -194,7 +237,9 @@ int main() {
         }
 
         name += std::to_string(i);
-        npcs.push_back(factory(type, name,
+        npcs.push_back(factory(
+            type,
+            name,
             std::rand() % MAP_X,
             std::rand() % MAP_Y
         ));
@@ -207,7 +252,8 @@ int main() {
     std::thread move_thread([&]() {
         while (running) {
             for (auto& npc : npcs) {
-                if (!npc->is_alive()) continue;
+                if (!npc->is_alive())
+                    continue;
 
                 int dist = npc->get_move_distance();
                 int dx = std::rand() % (2 * dist + 1) - dist;
@@ -216,14 +262,17 @@ int main() {
                 npc->move(dx, dy, MAP_X, MAP_Y);
             }
 
-            for (auto& a : npcs) {
-                if (!a->is_alive()) continue;
+            for (auto& attacker : npcs) {
+                if (!attacker->is_alive())
+                    continue;
 
-                int kill_dist = a->get_kill_distance();
-                for (auto& b : npcs) {
-                    if (a == b || !b->is_alive()) continue;
-                    if (a->is_close(b, kill_dist)) {
-                        FightManager::get().push({a, b});
+                int kill_dist = attacker->get_kill_distance();
+                for (auto& defender : npcs) {
+                    if (attacker == defender || !defender->is_alive())
+                        continue;
+
+                    if (attacker->is_close(defender, kill_dist)) {
+                        FightManager::get().add_event({attacker, defender});
                     }
                 }
             }
@@ -244,7 +293,7 @@ int main() {
 
     move_thread.join();
     print_thread.join();
-    fight_thread.detach();
+    fight_thread.detach(); // чтобы программа не зависла на всегда так как у неё нет условия выхода
 
     std::cout << "\n=== SURVIVORS ===\n";
     int alive = 0;
@@ -254,7 +303,9 @@ int main() {
             alive++;
         }
     }
+
     std::cout << "Alive: " << alive << "/50\n";
+    std::cout << "Fight log saved to log.txt\n";
 
     return 0;
 }

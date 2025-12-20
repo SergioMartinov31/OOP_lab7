@@ -33,10 +33,6 @@ constexpr int MAP_Y = 100;
 constexpr int GRID  = 25;
 
 
-const bool USE_TEXT = false;
-const bool USE_FILE = true;
-
-
 std::mutex print_mutex;
 
 
@@ -208,6 +204,8 @@ void draw_map(const std::vector<std::shared_ptr<NPC>>& npcs) {
     std::cout << std::string(GRID * 2, '=') << "\n";
 }
 
+const bool USE_TEXT = false;
+const bool USE_FILE = true;
 
 int main() {
     std::srand(static_cast<unsigned>(time(nullptr)));

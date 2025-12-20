@@ -27,22 +27,18 @@
 
 using namespace std::chrono_literals;
 
-/* ================== CONFIG ================== */
 
 constexpr int MAP_X = 100;
 constexpr int MAP_Y = 100;
 constexpr int GRID  = 25;
 
-/* ================== OBSERVER FLAGS ================== */
 
-const bool USE_TEXT_OBSERVER = true;
-const bool USE_FILE_OBSERVER = true;
+const bool USE_TEXT = false;
+const bool USE_FILE = true;
 
-/* ================== MUTEX ================== */
 
 std::mutex print_mutex;
 
-/* ================== OBSERVERS ================== */
 
 class TextObserver : public IFightObserver {
 private:
@@ -99,7 +95,6 @@ public:
     }
 };
 
-/* ================== FACTORY ================== */
 
 std::shared_ptr<NPC> factory(NpcType type, const std::string& name, int x, int y) {
     std::shared_ptr<NPC> npc;
@@ -118,23 +113,21 @@ std::shared_ptr<NPC> factory(NpcType type, const std::string& name, int x, int y
             return nullptr;
     }
 
-    if constexpr (USE_TEXT_OBSERVER)
+    if constexpr (USE_TEXT)
         npc->subscribe(TextObserver::get());
 
-    if constexpr (USE_FILE_OBSERVER)
+    if constexpr (USE_FILE)
         npc->subscribe(FileObserver::get());
 
     return npc;
 }
 
-/* ================== FIGHT EVENT ================== */
 
 struct FightEvent {
     std::shared_ptr<NPC> attacker;
     std::shared_ptr<NPC> defender;
 };
 
-/* ================== FIGHT MANAGER ================== */
 
 class FightManager {
 private:
@@ -179,7 +172,6 @@ public:
     }
 };
 
-/* ================== MAP DRAW ================== */
 
 void draw_map(const std::vector<std::shared_ptr<NPC>>& npcs) {
     std::array<char, GRID * GRID> field{};
@@ -216,7 +208,6 @@ void draw_map(const std::vector<std::shared_ptr<NPC>>& npcs) {
     std::cout << std::string(GRID * 2, '=') << "\n";
 }
 
-/* ================== MAIN ================== */
 
 int main() {
     std::srand(static_cast<unsigned>(time(nullptr)));
